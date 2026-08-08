@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>漢字フラッシュカードN1/N2</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  .card-3d { perspective: 1000px; }
+  .card-inner { transition: transform 0.5s; transform-style: preserve-3d; position: relative; }
+  .card-inner.flipped { transform: rotateY(180deg); }
+  .card-face { backface-visibility: hidden; -webkit-backface-visibility: hidden; position: absolute; inset: 0; }
+  .card-back { transform: rotateY(180deg); }
+  .card-wrap { position: relative; }
+  .anim-bar { transition: width 0.5s ease; }
+  .filter-btn.active { background: #7c3aed; color: white; }
+  .next-due-badge { font-size: 0.65rem; }
+</style>
+</head>
+<body class="bg-gradient-to-br from-indigo-950 to-violet-950 text-white min-h-screen">
+<div class="max-w-3xl mx-auto px-4 py-8">
+  <h1 class="text-3xl font-bold text-center text-violet-300 mb-1">📚 漢字フラッシュカード</h1>
+  <p class="text-center text-indigo-300 mb-6 text-sm">JLPT N1 / N2 — 間隔反復で効率暗記</p>
+
+  <!-- コントロール -->
+  <div class="flex flex-wrap gap-2 justify-center mb-6">
+    <div class="flex gap-1">
+      <button class="filter-btn active px-3 py-1 rounded-full text-sm bg-gray-700" data-level="all" aria-label="全レベル表示">全て</button>
+      <button class="filter-btn px-3 py-1 rounded-full text-sm bg-gray-700" data-level="N2" aria-label="N2フィルター">N2</button>
+      <button class="filter-btn px-3 py-1 rounded-full text-sm bg-gray-700" data-level="N1" aria-label="N1フィルター">N1</button>
+    </div>
+    <div class="flex gap-1 ml-2">
+      <button class="filter-btn px-3 py-1 rounded-full text-sm bg-gray-700" data-bushu="人" aria-label="人部首フィルター">人</button>
+      <button class="filter-btn px-3 py-1 rounded-full text-sm bg-gray-700" data-bushu="水" aria-label="水部首フィルター">水</button>
+      <button class="filter-btn px-3 py-1 rounded-full text-sm bg-gray-700" data-bushu="木" aria-label="木部首フィルター">木</button>
+      <button class="filter-btn px-3 py-1 rounded-full text-sm bg-gray-700" data-bushu="心" aria-label="心部首フィルター">心</button>
+      <button class="filter-btn px-3 py-1 rounded-full text-sm bg-gray-700" data-bushu="口" aria-label="口部首フィルター">口</button>
+    </div>
+    <button id="reset-progress" aria-label="進捗をリセット" class="px-3 py-1 rounded-full text-sm bg-red-900 hover:bg-red-800 text-red-300">リセット</button>
+  </div>
+
+  <!-- 統計バー -->
+  <div class="bg-indigo-900/60 rounded-xl p-4 mb-6">
+    <div class="flex justify-between text-sm mb-2">
+      <span class="text-indigo-300">習得済み: <span id="stat-learned" class="font-bold text-green-400">0</span></span>
+      <span class="text-indigo-300">正答率: <span id="stat-accuracy" class="font-bold text-yellow-300">-</span></span>
+      <span class="text-indigo-300">残り: <span id="stat-remaining" class="font-bold text-pink-400">0</span></span>
+    </div>
+    <div class="bg-indigo-800 rounded-full h-3 mb-1">
+      <div id="progress-bar" class="anim-bar bg-green-500 h-3 rounded-full" style="width:0%"></div>
+    </div>
+    <div class="flex justify-between text-xs text-indigo-400">
+      <span>未学習</span><span id="stat-total">0</span><span>習得済み</span>
+    </div>
+  </div>
+
+  <!-- フラッシュカード -->
+  <div class="card-3d mb-6" style="height: 240px;">
+    <div class="card-inner card-wrap h-full" id="card-inner">
+      <!-- 表 -->
+      <div class="card-face w-full h-full bg-indigo-800/80 border border-indigo-500/40 rounded-2xl flex flex-col items-center justify-center cursor-pointer shadow-xl" id="card-front">
+        <div class="text-8xl font-bold mb-3" id="card-kanji">?</div>
+        <div class="text-indigo-400 text-sm" id="card-level-badge">N2</div>
+        <div class="text-xs text-indigo-500 mt-2">タップして裏面を見る</div>
+      </div>
+      <!-- 裏 -->
+      <div class="card-face card-back w-full h-full bg-violet-800/80 border border-violet-500/40 rounded-2xl flex flex-col items-center justify-center shadow-xl" id="card-back">
+        <div class="text-6xl font-bold mb-2" id="back-kanji">?</div>
+        <div class="text-xl font-semibold text-violet-200 mb-1" id="back-reading"></div>
+        <div class="text-sm text-violet-300 mb-2" id="back-kunyomi"></div>
+        <div class="text-lg text-indigo-200 text-center px-6" id="back-meaning"></div>
+        <div class="text-xs text-violet-400 mt-2" id="back-bushu"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 操作ボタン -->
+  <div id="front-controls" class="flex justify-center mb-4">
+    <button id="flip-btn" aria-label="カードをめくる"
+      class="bg-indigo-600 hover:bg-indigo-500 text-white font-bold px-10 py-3 rounded-xl transition-colors text-lg">
+      めくる
+    </button>
+  </div>
+  <div id="back-controls" class="flex justify-center gap-4 mb-6 hidden">
+    <button id="wrong-btn" aria-label="不正解"
+      class="flex-1 max-w-40 bg-red-700 hover:bg-red-600 text-white font-bold py-3 rounded-xl transition-colors text-lg">
+      ✕ 不正解
+    </button>
+    <button id="correct-btn" aria-label="正解"
+      class="flex-1 max-w-40 bg-green-700 hover:bg-green-600 text-white font-bold py-3 rounded-xl transition-colors text-lg">
+      ○ 正解
+    </button>
+  </div>
+
+  <!-- 次回出題スケジュール -->
+  <div id="schedule-info" class="text-center text-xs text-indigo-400 mb-6 hidden">
+    次回出題: <span id="next-due-label" class="text-yellow-300 font-semibold"></span>
+  </div>
+
+  <!-- スキップ・残りナビ -->
+  <div class="flex justify-center gap-3 mb-8">
+    <button id="skip-btn" aria-label="スキップ" class="bg-gray-700 hover:bg-gray-600 px-4 py-2 rounded-lg text-sm">スキップ</button>
+    <button id="shuffle-btn" aria-label="シャッフル" class="bg-gray-700 hover:bg-gray-600 px-4 py-2 rounded-lg text-sm">🔀 シャッフル</button>
+  </div>
+
+  <!-- 習得済みリスト -->
+  <div class="bg-indigo-900/40 rounded-xl p-4">
+    <h3 class="text-sm font-semibold text-indigo-300 mb-3">習得済みカード (<span id="learned-count">0</span>)</h3>
+    <div id="learned-list" class="flex flex-wrap gap-2"></div>
+  </div>
+</div>
+
+<script>
+const STORAGE_KEY = 'kanji_flashcard_v3';
+
+const KANJI_DB = [
+  // N2
+  { kanji:'概', level:'N2', bushu:'木', onyomi:'ガイ', kunyomi:'', meaning:'おおむね・大略' },
+  { kanji:'析', level:'N2', bushu:'木', onyomi:'セキ', kunyomi:'', meaning:'分析・分ける' },
+  { kanji:'源', level:'N2', bushu:'水', onyomi:'ゲン', kunyomi:'みなもと', meaning:'源泉・起源' },
+  { kanji:'泰', level:'N2', bushu:'水', onyomi:'タイ', kunyomi:'', meaning:'おだやか・安泰' },
+  { kanji:'励', level:'N2', bushu:'人', onyomi:'レイ', kunyomi:'はげむ', meaning:'励む・努力する' },
+  { kanji:'倣', level:'N2', bushu:'人', onyomi:'ホウ', kunyomi:'ならう', meaning:'模倣する・手本にする' },
+  { kanji:'慎', level:'N2', bushu:'心', onyomi:'シン', kunyomi:'つつしむ', meaning:'慎重・つつしむ' },
+  { kanji:'懸', level:'N2', bushu:'心', onyomi:'ケン・ケ', kunyomi:'かける', meaning:'懸念・かけている' },
+  { kanji:'喚', level:'N2', bushu:'口', onyomi:'カン', kunyomi:'さけぶ', meaning:'喚起・叫ぶ' },
+  { kanji:'嘆', level:'N2', bushu:'口', onyomi:'タン', kunyomi:'なげく', meaning:'嘆息・ため息をつく' },
+  { kanji:'暦', level:'N2', bushu:'木', onyomi:'レキ', kunyomi:'こよみ', meaning:'カレンダー・暦法' },
+  { kanji:'棟', level:'N2', bushu:'木', onyomi:'トウ', kunyomi:'むね', meaning:'建物の棟・屋根の棟木' },
+  { kanji:'渋', level:'N2', bushu:'水', onyomi:'ジュウ', kunyomi:'しぶい', meaning:'渋滞・しぶい味' },
+  { kanji:'滑', level:'N2', bushu:'水', onyomi:'カツ', kunyomi:'すべる', meaning:'滑走・なめらか' },
+  { kanji:'僅', level:'N2', bushu:'人', onyomi:'キン', kunyomi:'わずか', meaning:'わずか・ほんのわずか' },
+  // N1
+  { kanji:'謹', level:'N1', bushu:'口', onyomi:'キン', kunyomi:'つつしむ', meaning:'謹慎・つつしんで敬う' },
+  { kanji:'諮', level:'N1', bushu:'口', onyomi:'シ', kunyomi:'はかる', meaning:'諮問・意見を求める' },
+  { kanji:'葛', level:'N1', bushu:'木', onyomi:'カツ・カッ', kunyomi:'くず', meaning:'葛藤・くずの植物' },
+  { kanji:'枯', level:'N1', bushu:'木', onyomi:'コ', kunyomi:'かれる', meaning:'枯渇・しおれる' },
+  { kanji:'湧', level:'N1', bushu:'水', onyomi:'ユウ', kunyomi:'わく', meaning:'湧出・わき出る' },
+  { kanji:'漠', level:'N1', bushu:'水', onyomi:'バク', kunyomi:'', meaning:'漠然・広くぼんやりした' },
+  { kanji:'傲', level:'N1', bushu:'人', onyomi:'ゴウ', kunyomi:'おごる', meaning:'傲慢・おごりたかぶる' },
+  { kanji:'倦', level:'N1', bushu:'人', onyomi:'ケン', kunyomi:'あきる', meaning:'倦怠・飽き飽きする' },
+  { kanji:'憤', level:'N1', bushu:'心', onyomi:'フン', kunyomi:'いきどおる', meaning:'憤慨・強く怒る' },
+  { kanji:'憧', level:'N1', bushu:'心', onyomi:'ショウ', kunyomi:'あこがれる', meaning:'憧憬・あこがれる' },
+  { kanji:'嗅', level:'N1', bushu:'口', onyomi:'キュウ', kunyomi:'かぐ', meaning:'嗅覚・においをかぐ' },
+  { kanji:'哀', level:'N1', bushu:'口', onyomi:'アイ', kunyomi:'あわれ', meaning:'哀愁・かわいそう' },
+  { kanji:'伐', level:'N1', bushu:'人', onyomi:'バツ', kunyomi:'きる', meaning:'征伐・木を切る' },
+  { kanji:'矯', level:'N1', bushu:'木', onyomi:'キョウ', kunyomi:'ためる', meaning:'矯正・曲がりを直す' },
+  { kanji:'溺', level:'N1', bushu:'水', onyomi:'デキ', kunyomi:'おぼれる', meaning:'溺愛・おぼれる' },
+];
+
+const INTERVALS_DAYS = [0, 1, 3, 7, 14, 30]; // 間隔反復スケジュール
+
+const STORAGE_KEY_PROGRESS = 'kanji_progress_v3';
+let progress = JSON.parse(localStorage.getItem(STORAGE_KEY_PROGRESS) || '{}');
+// progress[kanji] = { correct: N, wrong: N, box: 0-5, nextDue: ISO, learned: bool }
+
+let levelFilter = 'all';
+let bushuFilter = null;
+let deck = [];
+let currentIdx = 0;
+let isFlipped = false;
+
+function saveProgress() { localStorage.setItem(STORAGE_KEY_PROGRESS, JSON.stringify(progress)); }
+
+function getProgress(k) {
+  if (!progress[k]) progress[k] = { correct: 0, wrong: 0, box: 0, nextDue: null, learned: false };
+  return progress[k];
+}
+
+function isDue(k) {
+  const p = getProgress(k);
+  if (p.learned) return false;
+  if (!p.nextDue) return true;
+  return new Date() >= new Date(p.nextDue);
+}
+
+function buildDeck() {
+  let cards = KANJI_DB.filter(c => {
+    if (levelFilter !== 'all' && c.level !== levelFilter) return false;
+    if (bushuFilter && c.bushu !== bushuFilter) return false;
+    return true;
+  });
+  // 期日到来カードを先に、その後未学習
+  const due = cards.filter(c => isDue(c.kanji));
+  const notDue = cards.filter(c => !isDue(c.kanji) && !getProgress(c.kanji).learned);
+  deck = [...due, ...notDue];
+  currentIdx = 0;
+}
+
+function shuffle(arr) {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i+1));
+    [arr[i],arr[j]] = [arr[j],arr[i]];
+  }
+  return arr;
+}
+
+function renderStats() {
+  const total = KANJI_DB.filter(c => {
+    if (levelFilter !== 'all' && c.level !== levelFilter) return false;
+    if (bushuFilter && c.bushu !== bushuFilter) return false;
+    return true;
+  }).length;
+  const learned = KANJI_DB.filter(c => {
+    if (levelFilter !== 'all' && c.level !== levelFilter) return false;
+    if (bushuFilter && c.bushu !== bushuFilter) return false;
+    return getProgress(c.kanji).learned;
+  }).length;
+  const remaining = total - learned;
+  const pct = total > 0 ? Math.round(learned / total * 100) : 0;
+
+  let totalCorrect = 0, totalWrong = 0;
+  Object.values(progress).forEach(p => { totalCorrect += p.correct; totalWrong += p.wrong; });
+  const attempts = totalCorrect + totalWrong;
+  const acc = attempts > 0 ? Math.round(totalCorrect / attempts * 100) + '%' : '—';
+
+  document.getElementById('stat-learned').textContent = learned;
+  document.getElementById('stat-remaining').textContent = remaining;
+  document.getElementById('stat-accuracy').textContent = acc;
+  document.getElementById('stat-total').textContent = total + '枚';
+  document.getElementById('progress-bar').style.width = pct + '%';
+
+  // 習得済みリスト
+  document.getElementById('learned-count').textContent = learned;
+  const learnedCards = KANJI_DB.filter(c => getProgress(c.kanji).learned);
+  document.getElementById('learned-list').innerHTML = learnedCards.length ?
+    learnedCards.map(c => `<span class="bg-green-800/50 text-green-300 px-2 py-1 rounded text-lg" title="${c.meaning}">${c.kanji}</span>`).join('') :
+    '<span class="text-indigo-500 text-sm">まだ習得済みカードはありません</span>';
+}
+
+function showCard() {
+  if (deck.length === 0) {
+    document.getElementById('card-kanji').textContent = '完了';
+    document.getElementById('card-level-badge').textContent = '全カード完了！';
+    document.getElementById('flip-btn').disabled = true;
+    return;
+  }
+  document.getElementById('flip-btn').disabled = false;
+  const c = deck[currentIdx];
+  const p = getProgress(c.kanji);
+
+  document.getElementById('card-kanji').textContent = c.kanji;
+  document.getElementById('card-level-badge').textContent = c.level + ' | 部首: ' + c.bushu;
+  document.getElementById('back-kanji').textContent = c.kanji;
+  document.getElementById('back-reading').textContent = '音読み: ' + c.onyomi;
+  document.getElementById('back-kunyomi').textContent = c.kunyomi ? '訓読み: ' + c.kunyomi : '';
+  document.getElementById('back-meaning').textContent = c.meaning;
+  document.getElementById('back-bushu').textContent = '部首: ' + c.bushu + ' | ' + c.level;
+
+  // 次回出題
+  if (p.nextDue) {
+    document.getElementById('schedule-info').classList.remove('hidden');
+    document.getElementById('next-due-label').textContent = new Date(p.nextDue).toLocaleDateString('ja-JP');
+  } else {
+    document.getElementById('schedule-info').classList.add('hidden');
+  }
+}
+
+function setFlip(flipped) {
+  isFlipped = flipped;
+  const inner = document.getElementById('card-inner');
+  if (flipped) {
+    inner.classList.add('flipped');
+    document.getElementById('front-controls').classList.add('hidden');
+    document.getElementById('back-controls').classList.remove('hidden');
+  } else {
+    inner.classList.remove('flipped');
+    document.getElementById('front-controls').classList.remove('hidden');
+    document.getElementById('back-controls').classList.add('hidden');
+  }
+}
+
+function nextCard() {
+  setFlip(false);
+  if (deck.length === 0) return;
+  currentIdx = (currentIdx + 1) % deck.length;
+  showCard();
+}
+
+function recordAnswer(correct) {
+  if (deck.length === 0) return;
+  const c = deck[currentIdx];
+  const p = getProgress(c.kanji);
+  if (correct) {
+    p.correct++;
+    p.box = Math.min(5, p.box + 1);
+    const days = INTERVALS_DAYS[p.box];
+    const nextDue = new Date();
+    nextDue.setDate(nextDue.getDate() + days);
+    p.nextDue = nextDue.toISOString();
+    if (p.box >= 5) p.learned = true;
+  } else {
+    p.wrong++;
+    p.box = Math.max(0, p.box - 1);
+    p.nextDue = null;
+    p.learned = false;
+  }
+  saveProgress();
+  // 習得済みになったカードはデッキから除外
+  if (p.learned) {
+    deck.splice(currentIdx, 1);
+    if (deck.length > 0) currentIdx = currentIdx % deck.length;
+  } else {
+    nextCard(); return;
+  }
+  renderStats();
+  showCard();
+  setFlip(false);
+}
+
+document.getElementById('flip-btn').addEventListener('click', () => setFlip(true));
+document.getElementById('card-front').addEventListener('click', () => { if (!isFlipped) setFlip(true); });
+document.getElementById('correct-btn').addEventListener('click', () => recordAnswer(true));
+document.getElementById('wrong-btn').addEventListener('click', () => recordAnswer(false));
+document.getElementById('skip-btn').addEventListener('click', () => nextCard());
+document.getElementById('shuffle-btn').addEventListener('click', () => { shuffle(deck); currentIdx = 0; setFlip(false); showCard(); });
+document.getElementById('reset-progress').addEventListener('click', () => {
+  if (confirm('全進捗をリセットしますか？')) {
+    progress = {}; saveProgress(); buildDeck(); renderStats(); showCard(); setFlip(false);
+  }
+});
+
+// レベルフィルター
+document.querySelectorAll('.filter-btn[data-level]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.filter-btn[data-level]').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    levelFilter = btn.dataset.level;
+    buildDeck(); renderStats(); showCard(); setFlip(false);
+  });
+});
+// 部首フィルター
+document.querySelectorAll('.filter-btn[data-bushu]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    if (btn.classList.contains('active')) {
+      btn.classList.remove('active');
+      bushuFilter = null;
+    } else {
+      document.querySelectorAll('.filter-btn[data-bushu]').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      bushuFilter = btn.dataset.bushu;
+    }
+    buildDeck(); renderStats(); showCard(); setFlip(false);
+  });
+});
+
+buildDeck();
+renderStats();
+showCard();
+</script>
+</body>
+</html>
